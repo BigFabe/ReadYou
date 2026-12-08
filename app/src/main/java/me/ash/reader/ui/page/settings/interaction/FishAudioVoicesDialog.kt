@@ -147,6 +147,7 @@ fun FishAudioVoicesDialog(
                     state = idState,
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = stringResource(R.string.fish_audio_voice_hint),
+                    autoFocus = false,
                     onConfirm = { save() },
                 )
             }

@@ -21,6 +21,7 @@ fun ClipboardTextField(
     isPassword: Boolean = false,
     errorText: String = "",
     imeAction: ImeAction = ImeAction.Done,
+    autoFocus: Boolean = true,
     onConfirm: (String) -> Unit = {},
 ) {
     Column(modifier = Modifier) {
@@ -33,6 +34,7 @@ fun ClipboardTextField(
             placeholder = placeholder,
             isPassword = isPassword,
             errorMessage = errorText,
+            autoFocus = autoFocus,
             onKeyboardAction =
                 if (imeAction != ImeAction.Default || imeAction != ImeAction.None) {
                     KeyboardActionHandler { onConfirm(state.text.toString()) }

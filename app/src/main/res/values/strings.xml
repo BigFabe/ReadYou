@@ -363,6 +363,13 @@
     <string name="fish_audio_voice_default">Default voice</string>
     <string name="fish_audio_model">Model</string>
     <string name="tts_speed">Speed</string>
+    <string name="fish_audio_parallel_requests">Parallel requests</string>
+    <string name="fish_audio_parallel_requests_desc">How many parts of an article are generated at the same time. The free model takes about a minute per request and generates slower than real time, so with fewer requests there are pauses between parts. The audio itself is the same either way.</string>
+    <string name="fish_audio_parallel_requests_off">Off, one after another</string>
+    <plurals name="fish_audio_parallel_requests_count">
+        <item quantity="one">%d at a time</item>
+        <item quantity="other">%d at a time</item>
+    </plurals>
     <string name="only_available_on_webview">Only available when using the WebView content renderer</string>
     <string name="about">About</string>
     <string name="mark_as_read_on_scroll">Mark as read on scroll</string>

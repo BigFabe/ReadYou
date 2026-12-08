@@ -204,6 +204,7 @@ sealed interface PreferencesKey {
         const val fishAudioVoices = "fishAudioVoices"
         const val fishAudioModel = "fishAudioModel"
         const val fishAudioSpeed = "fishAudioSpeed"
+        const val fishAudioParallelRequests = "fishAudioParallelRequests"
 
         // Languages
         const val languages = "languages"
@@ -286,6 +287,7 @@ sealed interface PreferencesKey {
                 StringKey(fishAudioVoices),
                 StringKey(fishAudioModel),
                 FloatKey(fishAudioSpeed),
+                IntKey(fishAudioParallelRequests),
                 // Languages
                 IntKey(languages),
             )
@@ -379,6 +381,7 @@ data class DataStoreKey<T>(val key: Preferences.Key<T>, val type: Class<T>) {
         const val fishAudioVoices = "fishAudioVoices"
         const val fishAudioModel = "fishAudioModel"
         const val fishAudioSpeed = "fishAudioSpeed"
+        const val fishAudioParallelRequests = "fishAudioParallelRequests"
 
         // Languages
         const val languages = "languages"
@@ -541,6 +544,8 @@ data class DataStoreKey<T>(val key: Preferences.Key<T>, val type: Class<T>) {
                     DataStoreKey(stringPreferencesKey(fishAudioModel), String::class.java),
                 fishAudioSpeed to
                     DataStoreKey(floatPreferencesKey(fishAudioSpeed), Float::class.java),
+                fishAudioParallelRequests to
+                    DataStoreKey(intPreferencesKey(fishAudioParallelRequests), Int::class.java),
                 // Languages
                 languages to DataStoreKey(intPreferencesKey(languages), Int::class.java),
             )

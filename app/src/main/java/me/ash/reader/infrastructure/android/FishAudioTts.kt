@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import me.ash.reader.infrastructure.preference.FishAudioPreference
@@ -19,7 +20,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.executeAsync
 import org.json.JSONObject
 
-class FishAudioException(message: String) : IOException(message)
+class FishAudioException(val code: Int, message: String) : IOException("$code: $message") {
+    /** Rate limits and server errors are worth another try, auth or payment errors are not. */
+    val isRetryable: Boolean
+        get() = code == 408 || code == 429 || code >= 500
+}
 
 /** Minimal client for the Fish Audio text-to-speech endpoint, see https://docs.fish.audio */
 object FishAudioTts {
@@ -27,12 +32,33 @@ object FishAudioTts {
     private const val ENDPOINT = "https://api.fish.audio/v1/tts"
 
     // Dedicated client: the app-wide one trusts all certificates, which must not see the API key.
+    // No call timeout: long chunks on the free model take several minutes, but keep streaming.
     private val httpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .callTimeout(180, TimeUnit.SECONDS)
+            .readTimeout(180, TimeUnit.SECONDS)
             .build()
+    }
+
+    /** [synthesize] with up to [retries] further attempts on rate limits, server or network errors. */
+    suspend fun synthesizeWithRetry(
+        config: FishAudioPreference,
+        referenceId: String?,
+        text: String,
+        out: File,
+        retries: Int = 2,
+    ): File {
+        var attempt = 0
+        while (true) {
+            try {
+                return synthesize(config, referenceId, text, out)
+            } catch (e: IOException) {
+                val retryable = e !is FishAudioException || e.isRetryable
+                if (!retryable || attempt >= retries) throw e
+                attempt++
+                delay(5_000L * attempt)
+            }
+        }
     }
 
     /**
@@ -69,7 +95,7 @@ object FishAudioTts {
                     body.getOrNull()?.let { runCatching { JSONObject(it).optString("message") }.getOrNull() }
                         ?.takeIf { it.isNotBlank() }
                         ?: response.message.ifBlank { "HTTP ${response.code}" }
-                throw FishAudioException("${response.code}: $message")
+                throw FishAudioException(response.code, message)
             }
             withContext(Dispatchers.IO) {
                 out.outputStream().use { response.body.byteStream().copyTo(it) }
@@ -119,14 +145,14 @@ object FishAudioTts {
         }
 
     /**
-     * Splits plain text into request-sized chunks along paragraph and sentence boundaries. The
-     * first chunk is kept short so playback starts quickly; later chunks are fetched while the
-     * previous one plays.
+     * Splits plain text into request-sized chunks along paragraph and sentence boundaries. The first
+     * chunks follow [leadingChunkLengths] and are short so playback starts quickly; the rest are up
+     * to [maxChunkLength] long and are generated while earlier ones play.
      */
     fun splitIntoChunks(
         text: String,
-        firstChunkLength: Int = 300,
-        maxChunkLength: Int = 1500,
+        leadingChunkLengths: List<Int> = listOf(300, 600),
+        maxChunkLength: Int = 1000,
     ): List<String> {
         val pieces =
             text.replace('￼', ' ') // image placeholders from Html.fromHtml
@@ -138,7 +164,7 @@ object FishAudioTts {
         val chunks = mutableListOf<String>()
         val current = StringBuilder()
         for (piece in pieces) {
-            val limit = if (chunks.isEmpty()) minOf(firstChunkLength, maxChunkLength) else maxChunkLength
+            val limit = minOf(leadingChunkLengths.getOrNull(chunks.size) ?: maxChunkLength, maxChunkLength)
             if (current.isNotEmpty() && current.length + 1 + piece.length > limit) {
                 chunks += current.toString()
                 current.clear()

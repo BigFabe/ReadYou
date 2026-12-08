@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.ash.reader.R
@@ -96,6 +97,7 @@ fun InteractionPage(
     var fishAudioVoicesDialogVisible by remember { mutableStateOf(false) }
     var fishAudioModelDialogVisible by remember { mutableStateOf(false) }
     var ttsSpeedDialogVisible by remember { mutableStateOf(false) }
+    var fishAudioParallelDialogVisible by remember { mutableStateOf(false) }
     val fishAudioApiKeyState = rememberTextFieldState()
 
     RYScaffold(
@@ -253,6 +255,11 @@ fun InteractionPage(
                             title = stringResource(R.string.tts_speed),
                             desc = fishAudio.speed.toSpeedLabel(),
                             onClick = { ttsSpeedDialogVisible = true },
+                        ) {}
+                        SettingItem(
+                            title = stringResource(R.string.fish_audio_parallel_requests),
+                            desc = fishAudio.parallelRequests.toParallelRequestsLabel(),
+                            onClick = { fishAudioParallelDialogVisible = true },
                         ) {}
                     }
                     Spacer(modifier = Modifier.height(24.dp))
@@ -493,6 +500,21 @@ fun InteractionPage(
     )
 
     RadioDialog(
+        visible = fishAudioParallelDialogVisible,
+        title = stringResource(R.string.fish_audio_parallel_requests),
+        description = stringResource(R.string.fish_audio_parallel_requests_desc),
+        options = FishAudioPreference.parallelRequestOptions.map {
+            RadioDialogOption(
+                text = it.toParallelRequestsLabel(),
+                selected = it == fishAudio.parallelRequests,
+            ) {
+                fishAudio.copy(parallelRequests = it).put(context, scope)
+            }
+        },
+        onDismissRequest = { fishAudioParallelDialogVisible = false },
+    )
+
+    RadioDialog(
         visible = showPullToLoadDialog,
         title = stringResource(R.string.pull_from_bottom),
         options = PullToLoadNextFeedPreference.values.map {
@@ -508,6 +530,11 @@ fun InteractionPage(
         }
     )
 }
+
+@Composable
+private fun Int.toParallelRequestsLabel(): String =
+    if (this == 1) stringResource(R.string.fish_audio_parallel_requests_off)
+    else pluralStringResource(R.plurals.fish_audio_parallel_requests_count, this, this)
 
 private fun Float.toSpeedLabel(): String =
     if (this % 1f == 0f) "${toInt()}×" else "$this×"

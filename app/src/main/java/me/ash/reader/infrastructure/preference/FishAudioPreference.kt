@@ -27,12 +27,16 @@ data class FishAudioVoice(val name: String, val id: String)
  * @param voices voices to choose from, empty for Fish Audio's default voice
  * @param model TTS model, sent as the `model` header
  * @param speed speaking rate, 0.5 – 2.0
+ * @param parallelRequests chunks generated at the same time. Fish Audio's free model waits ~55 s
+ *   per request and generates slower than real time, so playback only keeps up with several
+ *   requests in flight; 1 means one request after another, with long pauses between chunks.
  */
 data class FishAudioPreference(
     val apiKey: String,
     val voices: List<FishAudioVoice>,
     val model: String,
     val speed: Float,
+    val parallelRequests: Int,
 ) : Preference() {
 
     val isConfigured: Boolean
@@ -48,6 +52,7 @@ data class FishAudioPreference(
             context.dataStore.put(DataStoreKey.fishAudioVoices, json.encodeToString(voices))
             context.dataStore.put(DataStoreKey.fishAudioModel, model)
             context.dataStore.put(DataStoreKey.fishAudioSpeed, speed)
+            context.dataStore.put(DataStoreKey.fishAudioParallelRequests, parallelRequests)
         }
     }
 
@@ -56,6 +61,7 @@ data class FishAudioPreference(
 
         val models = listOf("s3-pro", "s3-pro-free", "s2.1-pro", "s2-pro", "s1")
         val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+        val parallelRequestOptions = listOf(1, 2, 3, 4, 6)
 
         private val json = Json { ignoreUnknownKeys = true }
 
@@ -64,6 +70,7 @@ data class FishAudioPreference(
             voices = emptyList(),
             model = DEFAULT_MODEL,
             speed = 1.0f,
+            parallelRequests = 4,
         )
 
         fun fromPreferences(preferences: Preferences): FishAudioPreference {
@@ -80,6 +87,10 @@ data class FishAudioPreference(
                 speed = preferences[
                     DataStoreKey.keys[DataStoreKey.fishAudioSpeed]?.key as Preferences.Key<Float>
                 ] ?: default.speed,
+                parallelRequests = preferences[
+                    DataStoreKey.keys[DataStoreKey.fishAudioParallelRequests]?.key
+                        as Preferences.Key<Int>
+                ]?.coerceIn(1, parallelRequestOptions.max()) ?: default.parallelRequests,
             )
         }
     }

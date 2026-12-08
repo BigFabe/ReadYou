@@ -13,13 +13,20 @@ class FishAudioTtsTest {
     }
 
     @Test
-    fun `first chunk is short and later chunks respect the max length`() {
+    fun `leading chunks are short and later chunks respect the max length`() {
         val paragraph = "This is a sentence with some words in it."
         val text = List(100) { paragraph }.joinToString("\n")
 
-        val chunks = FishAudioTts.splitIntoChunks(text, firstChunkLength = 100, maxChunkLength = 500)
+        val chunks =
+            FishAudioTts.splitIntoChunks(
+                text,
+                leadingChunkLengths = listOf(100, 200),
+                maxChunkLength = 500,
+            )
 
-        assertTrue(chunks.first().length <= 100)
+        assertTrue(chunks[0].length <= 100)
+        assertTrue(chunks[1].length in 101..200)
+        assertTrue(chunks[2].length > 200)
         assertTrue(chunks.all { it.length <= 500 })
         assertEquals(text, chunks.joinToString("\n"))
     }

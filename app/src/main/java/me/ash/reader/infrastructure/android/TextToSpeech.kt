@@ -13,6 +13,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -20,6 +21,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import me.ash.reader.R
 import me.ash.reader.infrastructure.di.ApplicationScope
@@ -134,26 +137,31 @@ class TextToSpeechManager @Inject constructor(
                 // One directory per session, so a cancelled session can't delete a new one's files.
                 val dir = File(context.cacheDir, "tts/${System.nanoTime()}").apply { mkdirs() }
                 try {
-                    // Contains failures of the prefetch below instead of cancelling the outer job.
+                    // Contains failures of the requests below instead of cancelling the outer job.
                     kotlinx.coroutines.coroutineScope {
-                        fun fetch(index: Int) =
-                            async(Dispatchers.IO) {
-                                FishAudioTts.synthesize(
-                                    config,
-                                    referenceId,
-                                    chunks[index],
-                                    File(dir, "$index.mp3"),
-                                )
+                        // Request every chunk up front, in order, with a fixed number in flight, so
+                        // generation runs continuously instead of waiting for playback to advance.
+                        val permits = Semaphore(config.parallelRequests)
+                        val files =
+                            chunks.mapIndexed { i, chunk ->
+                                // UNDISPATCHED: queue for a permit right away, keeping chunk order.
+                                async(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                                    permits.withPermit {
+                                        FishAudioTts.synthesizeWithRetry(
+                                            config,
+                                            referenceId,
+                                            chunk,
+                                            File(dir, "$i.mp3"),
+                                        )
+                                    }
+                                }
                             }
 
-                        var next = fetch(0)
-                        for (index in chunks.indices) {
-                            val file = next.await()
-                            // Generate the next chunk while this one is playing.
-                            if (index + 1 < total) next = fetch(index + 1)
+                        for ((index, file) in files.withIndex()) {
+                            val audio = file.await()
                             state = State.Reading(index + 1, total)
-                            FishAudioTts.play(file)
-                            file.delete()
+                            FishAudioTts.play(audio)
+                            audio.delete()
                         }
                     }
                     state = State.Idle
