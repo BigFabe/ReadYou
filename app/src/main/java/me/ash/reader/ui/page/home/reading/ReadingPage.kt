@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.isSpecified
@@ -47,7 +48,11 @@ import me.ash.reader.infrastructure.preference.LocalPullToSwitchArticle
 import me.ash.reader.infrastructure.preference.LocalReadingAutoHideToolbar
 import me.ash.reader.infrastructure.preference.LocalReadingBoldCharacters
 import me.ash.reader.infrastructure.preference.LocalReadingTextLineHeight
+import me.ash.reader.infrastructure.preference.LocalSettings
+import me.ash.reader.infrastructure.preference.TtsEnginePreference
 import me.ash.reader.infrastructure.preference.not
+import me.ash.reader.ui.component.base.RadioDialog
+import me.ash.reader.ui.component.base.RadioDialogOption
 import me.ash.reader.ui.ext.collectAsStateValue
 import me.ash.reader.ui.ext.showToast
 import me.ash.reader.ui.page.adaptive.ArticleListReaderViewModel
@@ -97,6 +102,10 @@ fun ReadingPage(
     //    }
 
     var bringToTop by remember { mutableStateOf(false) }
+
+    val settings = LocalSettings.current
+    // Article HTML waiting for the user to pick a Fish Audio voice, null when no picker is shown.
+    var htmlAwaitingVoice by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -310,22 +319,23 @@ fun ReadingPage(
                             TtsButton(
                                 onClick = {
                                     when (it) {
-                                        TextToSpeechManager.State.Error -> {
-                                            context.showToast("TextToSpeech initialization failed")
-                                        }
-
+                                        TextToSpeechManager.State.Error,
                                         TextToSpeechManager.State.Idle -> {
-                                            viewModel.textToSpeechManager.readHtml(
-                                                readerState.content.text ?: ""
-                                            )
+                                            val html = readerState.content.text ?: ""
+                                            if (
+                                                settings.ttsEngine ==
+                                                    TtsEnginePreference.FishAudio &&
+                                                    settings.fishAudio.needsVoiceSelection
+                                            ) {
+                                                htmlAwaitingVoice = html
+                                            } else {
+                                                viewModel.textToSpeechManager.readHtml(html)
+                                            }
                                         }
 
-                                        is TextToSpeechManager.State.Reading -> {
-                                            viewModel.textToSpeechManager.stop()
-                                        }
-
+                                        is TextToSpeechManager.State.Reading,
                                         TextToSpeechManager.State.Preparing -> {
-                                            /* no-op */
+                                            viewModel.textToSpeechManager.stop()
                                         }
                                     }
                                 },
@@ -338,6 +348,20 @@ fun ReadingPage(
             }
         },
     )
+    RadioDialog(
+        visible = htmlAwaitingVoice != null,
+        title = stringResource(R.string.fish_audio_choose_voice),
+        options =
+            settings.fishAudio.voices.map { voice ->
+                RadioDialogOption(text = voice.name, selected = false) {
+                    htmlAwaitingVoice?.let {
+                        viewModel.textToSpeechManager.readHtml(it, fishAudioVoice = voice)
+                    }
+                }
+            },
+        onDismissRequest = { htmlAwaitingVoice = null },
+    )
+
     if (showFullScreenImageViewer) {
 
         ReaderImageViewer(

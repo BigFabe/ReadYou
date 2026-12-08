@@ -80,6 +80,10 @@ data class Settings(
     val openLinkSpecificBrowser: OpenLinkSpecificBrowserPreference = OpenLinkSpecificBrowserPreference.default,
     val sharedContent: SharedContentPreference = SharedContentPreference.default,
 
+    // Text-to-speech
+    val ttsEngine: TtsEnginePreference = TtsEnginePreference.default,
+    val fishAudio: FishAudioPreference = FishAudioPreference.default,
+
     // Languages
     val languages: LanguagesPreference = LanguagesPreference.default,
 )

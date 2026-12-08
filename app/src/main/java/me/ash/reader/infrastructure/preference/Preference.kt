@@ -87,6 +87,10 @@ fun Preferences.toSettings(): Settings {
         openLinkSpecificBrowser = OpenLinkSpecificBrowserPreference.fromPreferences(this),
         sharedContent = SharedContentPreference.fromPreferences(this),
 
+        // Text-to-speech
+        ttsEngine = TtsEnginePreference.fromPreferences(this),
+        fishAudio = FishAudioPreference.fromPreferences(this),
+
         // Languages
         languages = LanguagesPreference.fromPreferences(this),
     )

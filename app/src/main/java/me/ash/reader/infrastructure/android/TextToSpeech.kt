@@ -10,11 +10,25 @@ import android.view.textclassifier.TextLanguage
 import androidx.annotation.RequiresApi
 import androidx.core.content.getSystemService
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.ash.reader.R
 import me.ash.reader.infrastructure.di.ApplicationScope
+import me.ash.reader.infrastructure.preference.FishAudioPreference
+import me.ash.reader.infrastructure.preference.FishAudioVoice
+import me.ash.reader.infrastructure.preference.TtsEnginePreference
+import me.ash.reader.ui.ext.dataStore
+import me.ash.reader.ui.ext.showToast
+import me.ash.reader.ui.ext.showToastSuspend
 import timber.log.Timber
 import java.util.Locale
 import javax.inject.Inject
@@ -38,14 +52,19 @@ class TextToSpeechManager @Inject constructor(
             _stateFlow.value = value
         }
 
+    @Volatile private var systemTtsInitFailed = false
+
     private val tts: TextToSpeech = initTts()
+
+    @Volatile private var fishAudioJob: Job? = null
 
     private fun initTts(): TextToSpeech {
         return TextToSpeech(context, TextToSpeech.OnInitListener {
             when (it) {
                 TextToSpeech.SUCCESS -> {}
                 else -> {
-                    state = State.Error
+                    // Don't block the UI in an error state: a cloud engine may still work.
+                    systemTtsInitFailed = true
                     Timber.e("TextToSpeech initialization failed $it")
                 }
             }
@@ -64,11 +83,94 @@ class TextToSpeechManager @Inject constructor(
     }
 
 
-    fun readHtml(htmlContent: String) {
+    /**
+     * Reads [htmlContent] aloud with the engine chosen in the settings. [fishAudioVoice] selects the
+     * Fish Audio voice; without it, the first configured voice (or Fish Audio's default) is used.
+     */
+    fun readHtml(htmlContent: String, fishAudioVoice: FishAudioVoice? = null) {
         coroutineScope.launch {
             val plainText = Html.fromHtml(htmlContent, Html.FROM_HTML_MODE_LEGACY).toString()
-            readText(plainText)
+            val preferences = context.dataStore.data.first()
+            when (TtsEnginePreference.fromPreferences(preferences)) {
+                TtsEnginePreference.System ->
+                    if (systemTtsInitFailed) {
+                        context.showToastSuspend(context.getString(R.string.system_tts_unavailable))
+                    } else {
+                        readText(plainText)
+                    }
+
+                TtsEnginePreference.FishAudio ->
+                    withContext(Dispatchers.Main) {
+                        val config = FishAudioPreference.fromPreferences(preferences)
+                        readTextWithFishAudio(
+                            plainText,
+                            config,
+                            (fishAudioVoice ?: config.voices.firstOrNull())?.id,
+                        )
+                    }
+            }
         }
+    }
+
+    private fun readTextWithFishAudio(
+        text: String,
+        config: FishAudioPreference,
+        referenceId: String?,
+    ) {
+        stop()
+
+        if (!config.isConfigured) {
+            context.showToast(context.getString(R.string.fish_audio_api_key_missing))
+            return
+        }
+
+        val chunks = FishAudioTts.splitIntoChunks(text)
+        if (chunks.isEmpty()) return
+        val total = chunks.size
+        state = State.Reading(0, total)
+
+        fishAudioJob =
+            coroutineScope.launch {
+                // One directory per session, so a cancelled session can't delete a new one's files.
+                val dir = File(context.cacheDir, "tts/${System.nanoTime()}").apply { mkdirs() }
+                try {
+                    // Contains failures of the prefetch below instead of cancelling the outer job.
+                    kotlinx.coroutines.coroutineScope {
+                        fun fetch(index: Int) =
+                            async(Dispatchers.IO) {
+                                FishAudioTts.synthesize(
+                                    config,
+                                    referenceId,
+                                    chunks[index],
+                                    File(dir, "$index.mp3"),
+                                )
+                            }
+
+                        var next = fetch(0)
+                        for (index in chunks.indices) {
+                            val file = next.await()
+                            // Generate the next chunk while this one is playing.
+                            if (index + 1 < total) next = fetch(index + 1)
+                            state = State.Reading(index + 1, total)
+                            FishAudioTts.play(file)
+                            file.delete()
+                        }
+                    }
+                    state = State.Idle
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e, "Fish Audio text-to-speech failed")
+                    state = State.Idle
+                    withContext(Dispatchers.Main) {
+                        context.showToast(
+                            context.getString(R.string.read_aloud_failed, e.message ?: e.toString())
+                        )
+                    }
+                } finally {
+                    dir.deleteRecursively()
+                }
+            }
     }
 
     private fun readText(text: String) {
@@ -112,6 +214,8 @@ class TextToSpeechManager @Inject constructor(
     }
 
     fun stop() {
+        fishAudioJob?.cancel()
+        fishAudioJob = null
         tts.stop()
         state = State.Idle
     }

@@ -198,6 +198,13 @@ sealed interface PreferencesKey {
         const val openLinkAppSpecificBrowser = "openLinkAppSpecificBrowser"
         const val sharedContent = "sharedContent"
 
+        // Text-to-speech
+        const val ttsEngine = "ttsEngine"
+        const val fishAudioApiKey = "fishAudioApiKey"
+        const val fishAudioVoices = "fishAudioVoices"
+        const val fishAudioModel = "fishAudioModel"
+        const val fishAudioSpeed = "fishAudioSpeed"
+
         // Languages
         const val languages = "languages"
 
@@ -273,6 +280,12 @@ sealed interface PreferencesKey {
                 IntKey(openLink),
                 StringKey(openLinkAppSpecificBrowser),
                 IntKey(sharedContent),
+                // Text-to-speech
+                IntKey(ttsEngine),
+                StringKey(fishAudioApiKey),
+                StringKey(fishAudioVoices),
+                StringKey(fishAudioModel),
+                FloatKey(fishAudioSpeed),
                 // Languages
                 IntKey(languages),
             )
@@ -359,6 +372,13 @@ data class DataStoreKey<T>(val key: Preferences.Key<T>, val type: Class<T>) {
         const val openLink = "openLink"
         const val openLinkAppSpecificBrowser = "openLinkAppSpecificBrowser"
         const val sharedContent = "sharedContent"
+
+        // Text-to-speech
+        const val ttsEngine = "ttsEngine"
+        const val fishAudioApiKey = "fishAudioApiKey"
+        const val fishAudioVoices = "fishAudioVoices"
+        const val fishAudioModel = "fishAudioModel"
+        const val fishAudioSpeed = "fishAudioSpeed"
 
         // Languages
         const val languages = "languages"
@@ -511,6 +531,16 @@ data class DataStoreKey<T>(val key: Preferences.Key<T>, val type: Class<T>) {
                         String::class.java,
                     ),
                 sharedContent to DataStoreKey(intPreferencesKey(sharedContent), Int::class.java),
+                // Text-to-speech
+                ttsEngine to DataStoreKey(intPreferencesKey(ttsEngine), Int::class.java),
+                fishAudioApiKey to
+                    DataStoreKey(stringPreferencesKey(fishAudioApiKey), String::class.java),
+                fishAudioVoices to
+                    DataStoreKey(stringPreferencesKey(fishAudioVoices), String::class.java),
+                fishAudioModel to
+                    DataStoreKey(stringPreferencesKey(fishAudioModel), String::class.java),
+                fishAudioSpeed to
+                    DataStoreKey(floatPreferencesKey(fishAudioSpeed), Float::class.java),
                 // Languages
                 languages to DataStoreKey(intPreferencesKey(languages), Int::class.java),
             )
@@ -522,6 +552,8 @@ val ignorePreferencesOnExportAndImport =
         DataStoreKey.currentAccountId,
         DataStoreKey.currentAccountType,
         DataStoreKey.isFirstLaunch,
+        // Secret, never leave the device through a settings export
+        DataStoreKey.fishAudioApiKey,
     )
 
 suspend fun Context.fromDataStoreToJSONString(): String {
