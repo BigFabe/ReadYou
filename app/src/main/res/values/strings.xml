@@ -368,7 +368,8 @@
     <string name="tts_model_server_default">Server default</string>
     <string name="tts_voices">Voices</string>
     <string name="tts_load_voices">Load voices from server</string>
-    <string name="tts_voices_model_not_loaded">This model isn\'t loaded on the server, so its built-in voices can\'t be listed. Read something aloud once to load it, then refresh.</string>
+    <string name="tts_voices_loading">Loading the model\'s voices…</string>
+    <string name="tts_voices_model_not_loaded">The server couldn\'t load this model, so its built-in voices can\'t be listed. Check the model on the server, then refresh.</string>
     <string name="tts_voices_none_on_server">The server lists no voices for this model.</string>
     <string name="tts_voices_load_failed">Couldn\'t load voices: %1$s</string>
     <string name="tts_models_load_failed">Couldn\'t load models: %1$s</string>

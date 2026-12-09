@@ -17,8 +17,10 @@ import org.json.JSONObject
  * Unsloth Studio, LocalAI, Kokoro-FastAPI and others.
  *
  * Models and voices are discovered where the server offers them: `GET /v1/models` (filtered to
- * speech models when the server says which are), the loaded model's speakers from Unsloth Studio's
- * `GET /v1/status`, and saved voices from `GET /v1/audio/voices` (Unsloth Studio, Kokoro-FastAPI).
+ * speech models when the server says which are), downloaded speech models from Unsloth Studio's
+ * `GET /api/models/local` (its `/v1/models` lists them only while loaded), the loaded model's
+ * speakers from Unsloth Studio's `GET /v1/status`, and saved voices from `GET /v1/audio/voices`
+ * (Unsloth Studio, Kokoro-FastAPI).
  */
 object OpenAiTts {
 
@@ -63,15 +65,32 @@ object OpenAiTts {
         return CloudTts.postForAudio(speechUrl(config.endpoint), json, out, authHeaders(config))
     }
 
-    /** IDs of the server's speech models, see [parseModels]. */
-    suspend fun fetchModels(config: OpenAiTtsPreference): List<String> =
-        parseModels(CloudTts.get("${apiBase(config.endpoint)}/models", authHeaders(config))).map {
-            it.id
-        }
+    /** The server root above the API base, e.g. `https://host` for `https://host/v1`. */
+    private fun serverRoot(endpoint: String): String = apiBase(endpoint).removeSuffix("/v1")
+
+    /**
+     * IDs of the server's speech models, see [parseModels], followed by downloaded speech models
+     * that Unsloth Studio doesn't list there while they aren't loaded.
+     */
+    suspend fun fetchModels(config: OpenAiTtsPreference): List<String> {
+        val headers = authHeaders(config)
+        val listed = parseModels(CloudTts.get("${apiBase(config.endpoint)}/models", headers))
+        val downloaded =
+            runCatching {
+                    parseLocalSpeechModels(
+                        CloudTts.get("${serverRoot(config.endpoint)}/api/models/local", headers)
+                    )
+                }
+                // Not Unsloth Studio, or an older version: the standard list is all there is.
+                .getOrDefault(emptyList())
+        return (listed.map { it.id } + downloaded).distinct()
+    }
 
     /**
      * Voices for [OpenAiTtsPreference.model]: built-in speakers when the server lists them for the
-     * loaded model, plus saved voices.
+     * loaded model, plus saved voices. Servers like Unsloth Studio only list the speakers of the
+     * loaded model; if another one is loaded, a tiny speech request loads the selected model first
+     * (as reading aloud would).
      */
     suspend fun fetchVoices(config: OpenAiTtsPreference): VoiceDiscovery {
         val base = apiBase(config.endpoint)
@@ -85,23 +104,42 @@ object OpenAiTts {
                 lastError = e
                 null
             }
+        suspend fun selectedIsLoaded() =
+            tryGet("/models")?.let { isLoaded(parseModels(it), config.model.trim()) } ?: true
 
-        // Speakers are only listed for the loaded model, so check that it's the selected one.
-        val model = config.model.trim()
-        val selectedIsLoaded =
-            model.isBlank() ||
-                tryGet("/models")?.let { body -> parseModels(body).find { it.id == model }?.loaded }
-                    ?: true
+        var loaded = selectedIsLoaded()
+        if (!loaded) {
+            val probe = File.createTempFile("tts-load", ".mp3")
+            try {
+                synthesize(config, voice = null, text = "Hi.", out = probe)
+                loaded = selectedIsLoaded()
+            } catch (e: Exception) {
+                lastError = e
+            } finally {
+                probe.delete()
+            }
+        }
         val speakers =
-            if (selectedIsLoaded) tryGet("/status")?.let(::parseLoadedModelSpeakers).orEmpty()
+            if (loaded) tryGet("/status")?.let(::parseLoadedModelSpeakers).orEmpty()
             else emptyList()
         val saved = tryGet("/audio/voices")?.let(::parseSavedVoices).orEmpty()
 
         if (!anySuccess) lastError?.let { throw it }
         return VoiceDiscovery(
             voices = (speakers + saved).distinctBy { it.id },
-            modelNotLoaded = !selectedIsLoaded,
+            modelNotLoaded = !loaded,
         )
+    }
+
+    /**
+     * Whether [model] is loaded according to [models]. Servers that report no load state serve
+     * every model; one that does but doesn't list [model] doesn't have it loaded (Unsloth Studio
+     * lists unloaded downloaded models only in `/api/models/local`).
+     */
+    internal fun isLoaded(models: List<ServerModel>, model: String): Boolean {
+        if (model.isBlank()) return true
+        val listed = models.find { it.id == model }
+        return listed?.loaded ?: models.none { it.loaded != null }
     }
 
     /**
@@ -130,6 +168,17 @@ object OpenAiTts {
                 model.string("id")?.let { ServerModel(it, model["loaded"]?.primitive?.booleanOrNull) }
             }
     }
+
+    /**
+     * Downloaded, complete speech models from Unsloth Studio's `GET /api/models/local`:
+     * `{"models": [{"id": ..., "task": "text-to-speech", "partial": false}, ...]}`.
+     */
+    fun parseLocalSpeechModels(body: String): List<String> =
+        (json.parseToJsonElement(body).obj?.get("models") as? JsonArray)
+            .orEmpty()
+            .mapNotNull { it.obj }
+            .filter { it.isSpeechModel() && it["partial"]?.primitive?.booleanOrNull != true }
+            .mapNotNull { it.string("id") }
 
     private fun JsonObject.isSpeechModel(): Boolean {
         val task = string("task").orEmpty().lowercase()

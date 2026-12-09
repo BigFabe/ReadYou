@@ -71,4 +71,32 @@ class OpenAiTtsTest {
         assertEquals("https://tts.example.com/v1", OpenAiTts.apiBase("tts.example.com"))
         assertEquals("https://tts.example.com/v1", OpenAiTts.apiBase("https://tts.example.com/v1/audio/speech"))
     }
+
+    @Test
+    fun `downloaded speech models come from Unsloth's local models`() {
+        val local =
+            """
+            {"models_dir":"/models","models":[
+              {"id":"unsloth/orpheus-3b-0.1-ft","task":"text-to-speech","partial":false},
+              {"id":"unsloth/half-downloaded-tts","task":"text-to-speech","partial":true},
+              {"id":"unsloth/some-llm-GGUF","task":"text-generation","partial":false},
+              {"id":"Systran/faster-whisper-medium","task":null,"partial":false}
+            ]}
+            """
+        assertEquals(listOf("unsloth/orpheus-3b-0.1-ft"), OpenAiTts.parseLocalSpeechModels(local))
+    }
+
+    @Test
+    fun `a model is loaded only if a load-aware server says so`() {
+        val unsloth = OpenAiTts.parseModels(unslothModels)
+        assertEquals(true, OpenAiTts.isLoaded(unsloth, "unsloth/orpheus-3b-0.1-ft"))
+        assertEquals(false, OpenAiTts.isLoaded(unsloth, "audio-cpp/audio.cpp-gguf/Kokoro-82M-GGUF"))
+        // Unsloth lists downloaded models only while they're loaded.
+        assertEquals(false, OpenAiTts.isLoaded(unsloth, "unsloth/not-listed-tts"))
+        assertEquals(true, OpenAiTts.isLoaded(unsloth, ""))
+
+        val openAi = OpenAiTts.parseModels("""{"object":"list","data":[{"id":"tts-1"}]}""")
+        assertEquals(true, OpenAiTts.isLoaded(openAi, "tts-1"))
+        assertEquals(true, OpenAiTts.isLoaded(openAi, "gpt-4o-mini-tts"))
+    }
 }

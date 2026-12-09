@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,6 +101,10 @@ fun ReadAloudSettings() {
 
         TtsEnginePreference.OpenAiCompatible -> {
             val config = settings.openAiTts
+            val latestConfig by rememberUpdatedState(config)
+            var loadingModelVoices by remember { mutableStateOf(false) }
+            // The model whose voices are being fetched; a later model change supersedes it.
+            var voicesRequestedFor by remember { mutableStateOf<String?>(null) }
             fun update(new: OpenAiTtsPreference) = new.put(context, scope)
 
             TextSettingItem(
@@ -125,12 +130,24 @@ fun ReadAloudSettings() {
                 onModelChange = { model ->
                     val changed = config.copy(model = model)
                     update(changed)
-                    // Voices depend on the model: replace them with the new model's.
+                    // Voices depend on the model: replace them with the new model's. This may first
+                    // load the model on the server, which can take a while.
+                    loadingModelVoices = true
+                    voicesRequestedFor = model
                     scope.launch {
-                        val discovered =
-                            runCatching { OpenAiTts.fetchVoices(changed) }.getOrNull()
-                                ?: return@launch
-                        update(changed.copy(voices = mergeVoices(changed.voices, discovered.voices)))
+                        val discovered = runCatching { OpenAiTts.fetchVoices(changed) }.getOrNull()
+                        if (voicesRequestedFor != model) return@launch
+                        loadingModelVoices = false
+                        if (discovered == null) return@launch
+                        // The saved settings may not reflect the model change yet.
+                        val current = latestConfig.takeIf { it.model == model } ?: changed
+                        // Keep hand-entered voices on servers that list none; drop the old model's
+                        // voices on servers that tie them to the loaded model.
+                        if (discovered.voices.isNotEmpty() || discovered.modelNotLoaded) {
+                            update(
+                                current.copy(voices = mergeVoices(current.voices, discovered.voices))
+                            )
+                        }
                     }
                 },
             )
@@ -139,6 +156,7 @@ fun ReadAloudSettings() {
                 voiceIdHint = stringResource(R.string.tts_voice_id_hint),
                 onVoicesChange = { update(config.copy(voices = it)) },
                 discover = if (config.isConfigured) ({ OpenAiTts.fetchVoices(config) }) else null,
+                loadingElsewhere = loadingModelVoices,
             )
             SpeedAndParallelSettingItems(
                 config = config,
@@ -199,6 +217,7 @@ private fun mergeVoices(current: List<TtsVoice>, fromServer: List<TtsVoice>): Li
 /**
  * @param discover loads the server's voices; when set, they are loaded automatically while the
  *   list is empty and on request
+ * @param loadingElsewhere voices are being loaded outside this item, e.g. after a model change
  */
 @Composable
 private fun VoicesSettingItem(
@@ -206,6 +225,7 @@ private fun VoicesSettingItem(
     voiceIdHint: String,
     onVoicesChange: (List<TtsVoice>) -> Unit,
     discover: (suspend () -> OpenAiTts.VoiceDiscovery)? = null,
+    loadingElsewhere: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -239,11 +259,13 @@ private fun VoicesSettingItem(
 
     SettingItem(
         title = stringResource(R.string.tts_voices),
-        desc = voices.joinToString { it.name }.ifBlank { stringResource(R.string.tts_voice_default) },
+        desc =
+            if (loadingElsewhere) stringResource(R.string.tts_voices_loading)
+            else voices.joinToString { it.name }.ifBlank { stringResource(R.string.tts_voice_default) },
         onClick = {
             message = null
             dialogVisible = true
-            if (voices.isEmpty()) loadFromServer()
+            if (voices.isEmpty() && !loadingElsewhere) loadFromServer()
         },
     ) {}
     TtsVoicesDialog(
@@ -253,7 +275,7 @@ private fun VoicesSettingItem(
         onVoicesChange = onVoicesChange,
         onDismissRequest = { dialogVisible = false },
         onLoadFromServer = if (discover != null) ::loadFromServer else null,
-        loading = loading,
+        loading = loading || loadingElsewhere,
         message = message,
     )
 }
