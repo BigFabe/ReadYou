@@ -312,7 +312,8 @@ fun ReadingPage(
                         onBoldCharacters = { (!boldCharacters).put(context, coroutineScope) },
                         onReadAloud = {
                             viewModel.textToSpeechManager.readHtml(
-                                readerState.content.text ?: return@BottomBar
+                                readerState.content.text ?: return@BottomBar,
+                                title = readerState.title,
                             )
                         },
                         ttsButton = {
@@ -325,7 +326,10 @@ fun ReadingPage(
                                             if (settings.cloudTts?.needsVoiceSelection == true) {
                                                 htmlAwaitingVoice = html
                                             } else {
-                                                viewModel.textToSpeechManager.readHtml(html)
+                                                viewModel.textToSpeechManager.readHtml(
+                                                    html,
+                                                    title = readerState.title,
+                                                )
                                             }
                                         }
 
@@ -351,7 +355,11 @@ fun ReadingPage(
             settings.cloudTts?.voices.orEmpty().map { voice ->
                 RadioDialogOption(text = voice.name, selected = false) {
                     htmlAwaitingVoice?.let {
-                        viewModel.textToSpeechManager.readHtml(it, voice = voice)
+                        viewModel.textToSpeechManager.readHtml(
+                            it,
+                            voice = voice,
+                            title = readerState.title,
+                        )
                     }
                 }
             },

@@ -345,6 +345,12 @@
     <string name="content_renderer">Content renderer</string>
     <string name="read_aloud">Read aloud</string>
     <string name="read_aloud_failed">Read aloud failed: %1$s</string>
+    <string name="read_aloud_preparing">Preparing audio…</string>
+    <string name="read_aloud_progress">Part %1$d of %2$d</string>
+    <string name="read_aloud_paused">Paused</string>
+    <string name="read_aloud_pause">Pause</string>
+    <string name="read_aloud_resume">Resume</string>
+    <string name="read_aloud_stop">Stop</string>
     <string name="tts_engine">Voice engine</string>
     <string name="tts_engine_system">System text-to-speech</string>
     <string name="tts_engine_fish_audio">Fish Audio</string>

@@ -5,11 +5,12 @@ import android.media.MediaPlayer
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -123,42 +124,58 @@ object CloudTts {
     }
 
     /** Plays [file] and suspends until playback finished. Cancelling stops playback. */
-    suspend fun play(file: File) =
+    /**
+     * Plays [file] and returns when it has finished. While [paused] is true, playback is held and
+     * picks up where it stopped once it turns false again.
+     */
+    suspend fun play(file: File, paused: StateFlow<Boolean>) =
         withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { cont ->
-                val player = MediaPlayer()
-                val released = AtomicBoolean(false)
-                fun release() {
-                    if (released.compareAndSet(false, true)) {
-                        runCatching { player.stop() }
-                        player.release()
+            val player = MediaPlayer()
+            // Only touched on the main thread.
+            var prepared = false
+            var released = false
+            fun release() {
+                if (!released) {
+                    released = true
+                    runCatching { player.stop() }
+                    player.release()
+                }
+            }
+
+            val pauseWatcher = launch {
+                paused.collect { isPaused ->
+                    if (prepared && !released) {
+                        if (isPaused) player.pause() else player.start()
                     }
                 }
-
-                cont.invokeOnCancellation { release() }
-                try {
+            }
+            try {
+                suspendCancellableCoroutine { cont ->
                     player.setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     )
-                    player.setOnCompletionListener {
-                        release()
-                        if (cont.isActive) cont.resume(Unit)
-                    }
+                    player.setOnCompletionListener { if (cont.isActive) cont.resume(Unit) }
                     player.setOnErrorListener { _, what, extra ->
-                        release()
-                        if (cont.isActive) cont.resumeWithException(IOException("MediaPlayer error $what/$extra"))
+                        if (cont.isActive) {
+                            cont.resumeWithException(IOException("MediaPlayer error $what/$extra"))
+                        }
                         true
                     }
-                    player.setOnPreparedListener { if (!released.get()) it.start() }
+                    player.setOnPreparedListener {
+                        if (!released) {
+                            prepared = true
+                            if (!paused.value) it.start()
+                        }
+                    }
                     player.setDataSource(file.path)
                     player.prepareAsync()
-                } catch (e: Exception) {
-                    release()
-                    if (cont.isActive) cont.resumeWithException(e)
                 }
+            } finally {
+                pauseWatcher.cancel()
+                release()
             }
         }
 

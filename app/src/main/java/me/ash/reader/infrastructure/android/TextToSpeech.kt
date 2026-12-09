@@ -57,7 +57,18 @@ class TextToSpeechManager @Inject constructor(
             _stateFlow.value = value
         }
 
+    private val _pausedFlow = MutableStateFlow(false)
+    /** Whether the current reading is paused, e.g. from the notification or by another app's audio. */
+    val pausedFlow = _pausedFlow.asStateFlow()
+
+    private val _titleFlow = MutableStateFlow<String?>(null)
+    /** Title of what is being read, shown in the playback notification. */
+    val titleFlow = _titleFlow.asStateFlow()
+
     @Volatile private var systemTtsInitFailed = false
+
+    /** Paragraphs of the current system-engine reading, kept so a pause can resume from them. */
+    @Volatile private var systemSegments: List<String> = emptyList()
 
     private val tts: TextToSpeech = initTts()
 
@@ -91,8 +102,9 @@ class TextToSpeechManager @Inject constructor(
     /**
      * Reads [htmlContent] aloud with the engine chosen in the settings. [voice] selects the voice of
      * a cloud engine; without it, the first configured voice (or the engine's default) is used.
+     * [title] is shown in the playback notification.
      */
-    fun readHtml(htmlContent: String, voice: TtsVoice? = null) {
+    fun readHtml(htmlContent: String, voice: TtsVoice? = null, title: String? = null) {
         coroutineScope.launch {
             val plainText = Html.fromHtml(htmlContent, Html.FROM_HTML_MODE_LEGACY).toString()
             val preferences = context.dataStore.data.first()
@@ -101,14 +113,14 @@ class TextToSpeechManager @Inject constructor(
                     if (systemTtsInitFailed) {
                         context.showToastSuspend(context.getString(R.string.system_tts_unavailable))
                     } else {
-                        readText(plainText)
+                        readText(plainText, title)
                     }
 
                 TtsEnginePreference.FishAudio -> {
                     val config = FishAudioPreference.fromPreferences(preferences)
                     val voiceId = (voice ?: config.voices.firstOrNull())?.id
                     withContext(Dispatchers.Main) {
-                        readTextWithCloudEngine(plainText, config) { text, out ->
+                        readTextWithCloudEngine(plainText, title, config) { text, out ->
                             FishAudioTts.synthesize(config, voiceId, text, out)
                         }
                     }
@@ -118,7 +130,7 @@ class TextToSpeechManager @Inject constructor(
                     val config = OpenAiTtsPreference.fromPreferences(preferences)
                     val voiceId = (voice ?: config.voices.firstOrNull())?.id
                     withContext(Dispatchers.Main) {
-                        readTextWithCloudEngine(plainText, config) { text, out ->
+                        readTextWithCloudEngine(plainText, title, config) { text, out ->
                             OpenAiTts.synthesize(config, voiceId, text, out)
                         }
                     }
@@ -133,6 +145,7 @@ class TextToSpeechManager @Inject constructor(
      */
     private fun readTextWithCloudEngine(
         text: String,
+        title: String?,
         config: CloudTtsPreference,
         synthesize: suspend (text: String, out: File) -> File,
     ) {
@@ -147,6 +160,7 @@ class TextToSpeechManager @Inject constructor(
         if (chunks.isEmpty()) return
         val total = chunks.size
         state = State.Reading(0, total)
+        startPlaybackService(title)
 
         cloudJob =
             coroutineScope.launch {
@@ -170,8 +184,9 @@ class TextToSpeechManager @Inject constructor(
 
                         for ((index, file) in files.withIndex()) {
                             val audio = file.await()
+                            pausedFlow.first { !it }
                             state = State.Reading(index + 1, total)
-                            CloudTts.play(audio)
+                            CloudTts.play(audio, pausedFlow)
                             audio.delete()
                         }
                     }
@@ -192,7 +207,7 @@ class TextToSpeechManager @Inject constructor(
             }
     }
 
-    private fun readText(text: String) {
+    private fun readText(text: String, title: String?) {
         stop()
 
         if (state != State.Idle) return
@@ -206,8 +221,14 @@ class TextToSpeechManager @Inject constructor(
         }
 
         val textSegments = text.split("\n").filterNot { it.isBlank() }
+        if (textSegments.isEmpty()) {
+            state = State.Idle
+            return
+        }
+        systemSegments = textSegments
         val total = textSegments.size
         state = State.Reading(0, total)
+        startPlaybackService(title)
 
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
@@ -227,15 +248,45 @@ class TextToSpeechManager @Inject constructor(
             }
         })
 
-        textSegments.forEachIndexed { index, text ->
-            tts.speak(text, TextToSpeech.QUEUE_ADD, null, (index + 1).toString())
+        speakSystemSegments(from = 0)
+    }
+
+    /** Queues the paragraphs from index [from] on; utterance IDs are the 1-based paragraph numbers. */
+    private fun speakSystemSegments(from: Int) {
+        systemSegments.forEachIndexed { index, text ->
+            if (index >= from) {
+                tts.speak(text, TextToSpeech.QUEUE_ADD, null, (index + 1).toString())
+            }
         }
+    }
+
+    private fun startPlaybackService(title: String?) {
+        _titleFlow.value = title
+        _pausedFlow.value = false
+        ReadAloudService.start(context)
+    }
+
+    fun pause() {
+        val cur = state
+        if (cur !is State.Reading || _pausedFlow.value) return
+        _pausedFlow.value = true
+        // The system engine can't pause: stop it and start over at the current paragraph later.
+        if (cloudJob == null) tts.stop()
+    }
+
+    fun resume() {
+        val cur = state
+        if (cur !is State.Reading || !_pausedFlow.value) return
+        _pausedFlow.value = false
+        if (cloudJob == null) speakSystemSegments(from = (cur.current - 1).coerceAtLeast(0))
     }
 
     fun stop() {
         cloudJob?.cancel()
         cloudJob = null
         tts.stop()
+        systemSegments = emptyList()
+        _pausedFlow.value = false
         state = State.Idle
     }
 }
