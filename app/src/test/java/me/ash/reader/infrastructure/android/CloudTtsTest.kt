@@ -4,11 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class FishAudioTtsTest {
+class CloudTtsTest {
 
     @Test
     fun `blank lines and image placeholders are dropped`() {
-        val chunks = FishAudioTts.splitIntoChunks("Hello.\n\n￼\n  \nWorld.")
+        val chunks = CloudTts.splitIntoChunks("Hello.\n\n￼\n  \nWorld.")
         assertEquals(listOf("Hello.\nWorld."), chunks)
     }
 
@@ -18,7 +18,7 @@ class FishAudioTtsTest {
         val text = List(100) { paragraph }.joinToString("\n")
 
         val chunks =
-            FishAudioTts.splitIntoChunks(
+            CloudTts.splitIntoChunks(
                 text,
                 leadingChunkLengths = listOf(100, 200),
                 maxChunkLength = 500,
@@ -34,12 +34,31 @@ class FishAudioTtsTest {
     @Test
     fun `long paragraphs are split at sentences and then at spaces`() {
         val sentence = "word ".repeat(60).trim() + "."
-        val chunks = FishAudioTts.splitIntoChunks(sentence + " " + sentence, maxChunkLength = 100)
+        val chunks = CloudTts.splitIntoChunks(sentence + " " + sentence, maxChunkLength = 100)
 
         assertTrue(chunks.all { it.length <= 100 })
         assertEquals(
             (sentence + " " + sentence).split(" ").filter { it.isNotBlank() },
             chunks.joinToString(" ").split(Regex("\\s+")),
+        )
+    }
+
+    @Test
+    fun `speech URL is derived from base URLs and kept when complete`() {
+        val speech = "https://tts.example.com/v1/audio/speech"
+        assertEquals(speech, OpenAiTts.speechUrl("https://tts.example.com"))
+        assertEquals(speech, OpenAiTts.speechUrl("https://tts.example.com/"))
+        assertEquals(speech, OpenAiTts.speechUrl("https://tts.example.com/v1"))
+        assertEquals(speech, OpenAiTts.speechUrl(" https://tts.example.com/v1/ "))
+        assertEquals(speech, OpenAiTts.speechUrl(speech))
+        assertEquals(speech, OpenAiTts.speechUrl("tts.example.com"))
+        assertEquals(
+            "http://192.168.1.5:8000/v1/audio/speech",
+            OpenAiTts.speechUrl("http://192.168.1.5:8000"),
+        )
+        assertEquals(
+            "https://example.com/api/inference/audio/speech",
+            OpenAiTts.speechUrl("https://example.com/api/inference/audio/speech"),
         )
     }
 }

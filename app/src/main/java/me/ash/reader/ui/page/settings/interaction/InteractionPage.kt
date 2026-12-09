@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.MaterialTheme
@@ -20,11 +18,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import me.ash.reader.R
-import me.ash.reader.infrastructure.preference.FishAudioPreference
 import me.ash.reader.infrastructure.preference.InitialFilterPreference
 import me.ash.reader.infrastructure.preference.InitialPagePreference
 import me.ash.reader.infrastructure.preference.LocalArticleListSwipeEndAction
@@ -45,7 +41,6 @@ import me.ash.reader.infrastructure.preference.SharedContentPreference
 import me.ash.reader.infrastructure.preference.SortUnreadArticlesPreference
 import me.ash.reader.infrastructure.preference.SwipeEndActionPreference
 import me.ash.reader.infrastructure.preference.SwipeStartActionPreference
-import me.ash.reader.infrastructure.preference.TtsEnginePreference
 import me.ash.reader.ui.component.base.DisplayText
 import me.ash.reader.ui.component.base.FeedbackIconButton
 import me.ash.reader.ui.component.base.RYScaffold
@@ -53,7 +48,6 @@ import me.ash.reader.ui.component.base.RYSwitch
 import me.ash.reader.ui.component.base.RadioDialog
 import me.ash.reader.ui.component.base.RadioDialogOption
 import me.ash.reader.ui.component.base.Subtitle
-import me.ash.reader.ui.component.base.TextFieldDialog
 import me.ash.reader.ui.ext.getBrowserAppList
 import me.ash.reader.ui.page.settings.SettingItem
 import me.ash.reader.ui.theme.palette.onLight
@@ -76,8 +70,6 @@ fun InteractionPage(
     val sharedContent = LocalSharedContent.current
     val settings = LocalSettings.current
     val pullToSwitchFeed = settings.pullToSwitchFeed
-    val ttsEngine = settings.ttsEngine
-    val fishAudio = settings.fishAudio
 
     val scope = rememberCoroutineScope()
     val isOpenLinkSpecificBrowserItemEnabled = remember(openLink) {
@@ -92,13 +84,6 @@ fun InteractionPage(
     var sharedContentDialogVisible by remember { mutableStateOf(false) }
     var showSortUnreadArticlesDialog by remember { mutableStateOf(false) }
     var showPullToLoadDialog by remember { mutableStateOf(false) }
-    var ttsEngineDialogVisible by remember { mutableStateOf(false) }
-    var fishAudioApiKeyDialogVisible by remember { mutableStateOf(false) }
-    var fishAudioVoicesDialogVisible by remember { mutableStateOf(false) }
-    var fishAudioModelDialogVisible by remember { mutableStateOf(false) }
-    var ttsSpeedDialogVisible by remember { mutableStateOf(false) }
-    var fishAudioParallelDialogVisible by remember { mutableStateOf(false) }
-    val fishAudioApiKeyState = rememberTextFieldState()
 
     RYScaffold(
         containerColor = MaterialTheme.colorScheme.surface onLight MaterialTheme.colorScheme.inverseOnSurface,
@@ -215,53 +200,7 @@ fun InteractionPage(
                     }
                     Spacer(modifier = Modifier.height(24.dp))
 
-                    Subtitle(
-                        modifier = Modifier.padding(horizontal = 24.dp),
-                        text = stringResource(R.string.read_aloud),
-                    )
-                    SettingItem(
-                        title = stringResource(R.string.tts_engine),
-                        desc = ttsEngine.toDesc(context),
-                        onClick = { ttsEngineDialogVisible = true },
-                    ) {}
-                    if (ttsEngine == TtsEnginePreference.FishAudio) {
-                        SettingItem(
-                            title = stringResource(R.string.fish_audio_api_key),
-                            desc =
-                                if (fishAudio.isConfigured) {
-                                    stringResource(R.string.fish_audio_api_key_set)
-                                } else {
-                                    stringResource(R.string.fish_audio_api_key_desc)
-                                },
-                            onClick = {
-                                fishAudioApiKeyState.setTextAndPlaceCursorAtEnd(fishAudio.apiKey)
-                                fishAudioApiKeyDialogVisible = true
-                            },
-                        ) {}
-                        SettingItem(
-                            title = stringResource(R.string.fish_audio_voices),
-                            desc =
-                                fishAudio.voices
-                                    .joinToString { it.name }
-                                    .ifBlank { stringResource(R.string.fish_audio_voice_default) },
-                            onClick = { fishAudioVoicesDialogVisible = true },
-                        ) {}
-                        SettingItem(
-                            title = stringResource(R.string.fish_audio_model),
-                            desc = fishAudio.model,
-                            onClick = { fishAudioModelDialogVisible = true },
-                        ) {}
-                        SettingItem(
-                            title = stringResource(R.string.tts_speed),
-                            desc = fishAudio.speed.toSpeedLabel(),
-                            onClick = { ttsSpeedDialogVisible = true },
-                        ) {}
-                        SettingItem(
-                            title = stringResource(R.string.fish_audio_parallel_requests),
-                            desc = fishAudio.parallelRequests.toParallelRequestsLabel(),
-                            onClick = { fishAudioParallelDialogVisible = true },
-                        ) {}
-                    }
+                    ReadAloudSettings()
                     Spacer(modifier = Modifier.height(24.dp))
 
                     Subtitle(
@@ -438,83 +377,6 @@ fun InteractionPage(
     )
 
     RadioDialog(
-        visible = ttsEngineDialogVisible,
-        title = stringResource(R.string.tts_engine),
-        options = TtsEnginePreference.values.map {
-            RadioDialogOption(
-                text = it.toDesc(context),
-                selected = it == ttsEngine,
-            ) {
-                it.put(context, scope)
-            }
-        },
-        onDismissRequest = { ttsEngineDialogVisible = false },
-    )
-
-    TextFieldDialog(
-        textFieldState = fishAudioApiKeyState,
-        visible = fishAudioApiKeyDialogVisible,
-        title = stringResource(R.string.fish_audio_api_key),
-        placeholder = stringResource(R.string.fish_audio_api_key_desc),
-        isPassword = true,
-        onDismissRequest = { fishAudioApiKeyDialogVisible = false },
-        onConfirm = {
-            fishAudio.copy(apiKey = it.trim()).put(context, scope)
-            fishAudioApiKeyDialogVisible = false
-        },
-    )
-
-    FishAudioVoicesDialog(
-        visible = fishAudioVoicesDialogVisible,
-        voices = fishAudio.voices,
-        onVoicesChange = { fishAudio.copy(voices = it).put(context, scope) },
-        onDismissRequest = { fishAudioVoicesDialogVisible = false },
-    )
-
-    RadioDialog(
-        visible = fishAudioModelDialogVisible,
-        title = stringResource(R.string.fish_audio_model),
-        options = FishAudioPreference.models.map {
-            RadioDialogOption(
-                text = it,
-                selected = it == fishAudio.model,
-            ) {
-                fishAudio.copy(model = it).put(context, scope)
-            }
-        },
-        onDismissRequest = { fishAudioModelDialogVisible = false },
-    )
-
-    RadioDialog(
-        visible = ttsSpeedDialogVisible,
-        title = stringResource(R.string.tts_speed),
-        options = FishAudioPreference.speeds.map {
-            RadioDialogOption(
-                text = it.toSpeedLabel(),
-                selected = it == fishAudio.speed,
-            ) {
-                fishAudio.copy(speed = it).put(context, scope)
-            }
-        },
-        onDismissRequest = { ttsSpeedDialogVisible = false },
-    )
-
-    RadioDialog(
-        visible = fishAudioParallelDialogVisible,
-        title = stringResource(R.string.fish_audio_parallel_requests),
-        description = stringResource(R.string.fish_audio_parallel_requests_desc),
-        options = FishAudioPreference.parallelRequestOptions.map {
-            RadioDialogOption(
-                text = it.toParallelRequestsLabel(),
-                selected = it == fishAudio.parallelRequests,
-            ) {
-                fishAudio.copy(parallelRequests = it).put(context, scope)
-            }
-        },
-        onDismissRequest = { fishAudioParallelDialogVisible = false },
-    )
-
-    RadioDialog(
         visible = showPullToLoadDialog,
         title = stringResource(R.string.pull_from_bottom),
         options = PullToLoadNextFeedPreference.values.map {
@@ -530,11 +392,3 @@ fun InteractionPage(
         }
     )
 }
-
-@Composable
-private fun Int.toParallelRequestsLabel(): String =
-    if (this == 1) stringResource(R.string.fish_audio_parallel_requests_off)
-    else pluralStringResource(R.plurals.fish_audio_parallel_requests_count, this, this)
-
-private fun Float.toSpeedLabel(): String =
-    if (this % 1f == 0f) "${toInt()}×" else "$this×"

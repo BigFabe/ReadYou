@@ -83,6 +83,7 @@ data class Settings(
     // Text-to-speech
     val ttsEngine: TtsEnginePreference = TtsEnginePreference.default,
     val fishAudio: FishAudioPreference = FishAudioPreference.default,
+    val openAiTts: OpenAiTtsPreference = OpenAiTtsPreference.default,
 
     // Languages
     val languages: LanguagesPreference = LanguagesPreference.default,

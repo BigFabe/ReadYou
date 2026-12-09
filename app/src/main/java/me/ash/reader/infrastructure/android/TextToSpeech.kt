@@ -26,9 +26,11 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import me.ash.reader.R
 import me.ash.reader.infrastructure.di.ApplicationScope
+import me.ash.reader.infrastructure.preference.CloudTtsPreference
 import me.ash.reader.infrastructure.preference.FishAudioPreference
-import me.ash.reader.infrastructure.preference.FishAudioVoice
+import me.ash.reader.infrastructure.preference.OpenAiTtsPreference
 import me.ash.reader.infrastructure.preference.TtsEnginePreference
+import me.ash.reader.infrastructure.preference.TtsVoice
 import me.ash.reader.ui.ext.dataStore
 import me.ash.reader.ui.ext.showToast
 import me.ash.reader.ui.ext.showToastSuspend
@@ -59,7 +61,7 @@ class TextToSpeechManager @Inject constructor(
 
     private val tts: TextToSpeech = initTts()
 
-    @Volatile private var fishAudioJob: Job? = null
+    @Volatile private var cloudJob: Job? = null
 
     private fun initTts(): TextToSpeech {
         return TextToSpeech(context, TextToSpeech.OnInitListener {
@@ -87,10 +89,10 @@ class TextToSpeechManager @Inject constructor(
 
 
     /**
-     * Reads [htmlContent] aloud with the engine chosen in the settings. [fishAudioVoice] selects the
-     * Fish Audio voice; without it, the first configured voice (or Fish Audio's default) is used.
+     * Reads [htmlContent] aloud with the engine chosen in the settings. [voice] selects the voice of
+     * a cloud engine; without it, the first configured voice (or the engine's default) is used.
      */
-    fun readHtml(htmlContent: String, fishAudioVoice: FishAudioVoice? = null) {
+    fun readHtml(htmlContent: String, voice: TtsVoice? = null) {
         coroutineScope.launch {
             val plainText = Html.fromHtml(htmlContent, Html.FROM_HTML_MODE_LEGACY).toString()
             val preferences = context.dataStore.data.first()
@@ -102,37 +104,51 @@ class TextToSpeechManager @Inject constructor(
                         readText(plainText)
                     }
 
-                TtsEnginePreference.FishAudio ->
+                TtsEnginePreference.FishAudio -> {
+                    val config = FishAudioPreference.fromPreferences(preferences)
+                    val voiceId = (voice ?: config.voices.firstOrNull())?.id
                     withContext(Dispatchers.Main) {
-                        val config = FishAudioPreference.fromPreferences(preferences)
-                        readTextWithFishAudio(
-                            plainText,
-                            config,
-                            (fishAudioVoice ?: config.voices.firstOrNull())?.id,
-                        )
+                        readTextWithCloudEngine(plainText, config) { text, out ->
+                            FishAudioTts.synthesize(config, voiceId, text, out)
+                        }
                     }
+                }
+
+                TtsEnginePreference.OpenAiCompatible -> {
+                    val config = OpenAiTtsPreference.fromPreferences(preferences)
+                    val voiceId = (voice ?: config.voices.firstOrNull())?.id
+                    withContext(Dispatchers.Main) {
+                        readTextWithCloudEngine(plainText, config) { text, out ->
+                            OpenAiTts.synthesize(config, voiceId, text, out)
+                        }
+                    }
+                }
             }
         }
     }
 
-    private fun readTextWithFishAudio(
+    /**
+     * Splits [text] into chunks, has [synthesize] turn them into audio files and plays those in
+     * order, with [CloudTtsPreference.parallelRequests] chunks generated at the same time.
+     */
+    private fun readTextWithCloudEngine(
         text: String,
-        config: FishAudioPreference,
-        referenceId: String?,
+        config: CloudTtsPreference,
+        synthesize: suspend (text: String, out: File) -> File,
     ) {
         stop()
 
         if (!config.isConfigured) {
-            context.showToast(context.getString(R.string.fish_audio_api_key_missing))
+            context.showToast(context.getString(R.string.tts_not_configured))
             return
         }
 
-        val chunks = FishAudioTts.splitIntoChunks(text)
+        val chunks = CloudTts.splitIntoChunks(text, maxChunkLength = config.maxChunkLength)
         if (chunks.isEmpty()) return
         val total = chunks.size
         state = State.Reading(0, total)
 
-        fishAudioJob =
+        cloudJob =
             coroutineScope.launch {
                 // One directory per session, so a cancelled session can't delete a new one's files.
                 val dir = File(context.cacheDir, "tts/${System.nanoTime()}").apply { mkdirs() }
@@ -147,12 +163,7 @@ class TextToSpeechManager @Inject constructor(
                                 // UNDISPATCHED: queue for a permit right away, keeping chunk order.
                                 async(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
                                     permits.withPermit {
-                                        FishAudioTts.synthesizeWithRetry(
-                                            config,
-                                            referenceId,
-                                            chunk,
-                                            File(dir, "$i.mp3"),
-                                        )
+                                        CloudTts.withRetry { synthesize(chunk, File(dir, "$i.mp3")) }
                                     }
                                 }
                             }
@@ -160,7 +171,7 @@ class TextToSpeechManager @Inject constructor(
                         for ((index, file) in files.withIndex()) {
                             val audio = file.await()
                             state = State.Reading(index + 1, total)
-                            FishAudioTts.play(audio)
+                            CloudTts.play(audio)
                             audio.delete()
                         }
                     }
@@ -168,7 +179,7 @@ class TextToSpeechManager @Inject constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Timber.e(e, "Fish Audio text-to-speech failed")
+                    Timber.e(e, "Cloud text-to-speech failed")
                     state = State.Idle
                     withContext(Dispatchers.Main) {
                         context.showToast(
@@ -222,8 +233,8 @@ class TextToSpeechManager @Inject constructor(
     }
 
     fun stop() {
-        fishAudioJob?.cancel()
-        fishAudioJob = null
+        cloudJob?.cancel()
+        cloudJob = null
         tts.stop()
         state = State.Idle
     }

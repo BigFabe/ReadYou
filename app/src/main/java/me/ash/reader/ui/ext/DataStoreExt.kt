@@ -205,6 +205,13 @@ sealed interface PreferencesKey {
         const val fishAudioModel = "fishAudioModel"
         const val fishAudioSpeed = "fishAudioSpeed"
         const val fishAudioParallelRequests = "fishAudioParallelRequests"
+        const val openAiTtsEndpoint = "openAiTtsEndpoint"
+        const val openAiTtsApiKey = "openAiTtsApiKey"
+        const val openAiTtsModel = "openAiTtsModel"
+        const val openAiTtsVoices = "openAiTtsVoices"
+        const val openAiTtsSpeed = "openAiTtsSpeed"
+        const val openAiTtsParallelRequests = "openAiTtsParallelRequests"
+        const val openAiTtsMaxChunkLength = "openAiTtsMaxChunkLength"
 
         // Languages
         const val languages = "languages"
@@ -288,6 +295,13 @@ sealed interface PreferencesKey {
                 StringKey(fishAudioModel),
                 FloatKey(fishAudioSpeed),
                 IntKey(fishAudioParallelRequests),
+                StringKey(openAiTtsEndpoint),
+                StringKey(openAiTtsApiKey),
+                StringKey(openAiTtsModel),
+                StringKey(openAiTtsVoices),
+                FloatKey(openAiTtsSpeed),
+                IntKey(openAiTtsParallelRequests),
+                IntKey(openAiTtsMaxChunkLength),
                 // Languages
                 IntKey(languages),
             )
@@ -382,6 +396,13 @@ data class DataStoreKey<T>(val key: Preferences.Key<T>, val type: Class<T>) {
         const val fishAudioModel = "fishAudioModel"
         const val fishAudioSpeed = "fishAudioSpeed"
         const val fishAudioParallelRequests = "fishAudioParallelRequests"
+        const val openAiTtsEndpoint = "openAiTtsEndpoint"
+        const val openAiTtsApiKey = "openAiTtsApiKey"
+        const val openAiTtsModel = "openAiTtsModel"
+        const val openAiTtsVoices = "openAiTtsVoices"
+        const val openAiTtsSpeed = "openAiTtsSpeed"
+        const val openAiTtsParallelRequests = "openAiTtsParallelRequests"
+        const val openAiTtsMaxChunkLength = "openAiTtsMaxChunkLength"
 
         // Languages
         const val languages = "languages"
@@ -546,6 +567,20 @@ data class DataStoreKey<T>(val key: Preferences.Key<T>, val type: Class<T>) {
                     DataStoreKey(floatPreferencesKey(fishAudioSpeed), Float::class.java),
                 fishAudioParallelRequests to
                     DataStoreKey(intPreferencesKey(fishAudioParallelRequests), Int::class.java),
+                openAiTtsEndpoint to
+                    DataStoreKey(stringPreferencesKey(openAiTtsEndpoint), String::class.java),
+                openAiTtsApiKey to
+                    DataStoreKey(stringPreferencesKey(openAiTtsApiKey), String::class.java),
+                openAiTtsModel to
+                    DataStoreKey(stringPreferencesKey(openAiTtsModel), String::class.java),
+                openAiTtsVoices to
+                    DataStoreKey(stringPreferencesKey(openAiTtsVoices), String::class.java),
+                openAiTtsSpeed to
+                    DataStoreKey(floatPreferencesKey(openAiTtsSpeed), Float::class.java),
+                openAiTtsParallelRequests to
+                    DataStoreKey(intPreferencesKey(openAiTtsParallelRequests), Int::class.java),
+                openAiTtsMaxChunkLength to
+                    DataStoreKey(intPreferencesKey(openAiTtsMaxChunkLength), Int::class.java),
                 // Languages
                 languages to DataStoreKey(intPreferencesKey(languages), Int::class.java),
             )
@@ -559,6 +594,7 @@ val ignorePreferencesOnExportAndImport =
         DataStoreKey.isFirstLaunch,
         // Secret, never leave the device through a settings export
         DataStoreKey.fishAudioApiKey,
+        DataStoreKey.openAiTtsApiKey,
     )
 
 suspend fun Context.fromDataStoreToJSONString(): String {

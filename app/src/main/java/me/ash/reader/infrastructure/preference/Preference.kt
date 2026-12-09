@@ -90,6 +90,7 @@ fun Preferences.toSettings(): Settings {
         // Text-to-speech
         ttsEngine = TtsEnginePreference.fromPreferences(this),
         fishAudio = FishAudioPreference.fromPreferences(this),
+        openAiTts = OpenAiTtsPreference.fromPreferences(this),
 
         // Languages
         languages = LanguagesPreference.fromPreferences(this),

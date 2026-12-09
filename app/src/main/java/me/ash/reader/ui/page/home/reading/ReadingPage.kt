@@ -49,7 +49,7 @@ import me.ash.reader.infrastructure.preference.LocalReadingAutoHideToolbar
 import me.ash.reader.infrastructure.preference.LocalReadingBoldCharacters
 import me.ash.reader.infrastructure.preference.LocalReadingTextLineHeight
 import me.ash.reader.infrastructure.preference.LocalSettings
-import me.ash.reader.infrastructure.preference.TtsEnginePreference
+import me.ash.reader.infrastructure.preference.cloudTts
 import me.ash.reader.infrastructure.preference.not
 import me.ash.reader.ui.component.base.RadioDialog
 import me.ash.reader.ui.component.base.RadioDialogOption
@@ -322,11 +322,7 @@ fun ReadingPage(
                                         TextToSpeechManager.State.Error,
                                         TextToSpeechManager.State.Idle -> {
                                             val html = readerState.content.text ?: ""
-                                            if (
-                                                settings.ttsEngine ==
-                                                    TtsEnginePreference.FishAudio &&
-                                                    settings.fishAudio.needsVoiceSelection
-                                            ) {
+                                            if (settings.cloudTts?.needsVoiceSelection == true) {
                                                 htmlAwaitingVoice = html
                                             } else {
                                                 viewModel.textToSpeechManager.readHtml(html)
@@ -350,12 +346,12 @@ fun ReadingPage(
     )
     RadioDialog(
         visible = htmlAwaitingVoice != null,
-        title = stringResource(R.string.fish_audio_choose_voice),
+        title = stringResource(R.string.tts_choose_voice),
         options =
-            settings.fishAudio.voices.map { voice ->
+            settings.cloudTts?.voices.orEmpty().map { voice ->
                 RadioDialogOption(text = voice.name, selected = false) {
                     htmlAwaitingVoice?.let {
-                        viewModel.textToSpeechManager.readHtml(it, fishAudioVoice = voice)
+                        viewModel.textToSpeechManager.readHtml(it, voice = voice)
                     }
                 }
             },
